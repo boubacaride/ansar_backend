@@ -21,6 +21,7 @@ app.use("/nita-relay", require("./routes/nitaRelay"));
 app.use(express.json());
 app.use(cors());
 app.use("/nuance", require("./routes/nuance"));
+app.use("/khadija", require("./routes/khadija"));
 app.use("/", routes);
 app.use("/admin", adminRoutes);
 
