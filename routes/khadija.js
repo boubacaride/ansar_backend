@@ -23,9 +23,11 @@ const AVATAR_ID = process.env.KHADIJA_AVATAR_ID || "ava11"; // "Leila", his pick
 const CLAIRE = process.env.KHADIJA_VOICE_ID || "NEjemlRxgWmL5ZGJetsB";
 const MODEL = process.env.KHADIJA_MODEL || "claude-haiku-5-5";
 
-const MAX_SESSIONS = 3;          // concurrent visitors with live video
-const HARD_CAP_MS = 4 * 60_000;  // a conversation ends after 4 minutes (WhatsApp handoff)
-const IDLE_MS = 90_000;          // or after 90s with no exchanges
+const MAX_SESSIONS = 3; // concurrent visitors with live video
+// His order 2026-12-07: one minute max per visitor, then WhatsApp handoff.
+// Env-tunable so the cap can move without a deploy-worthy code change.
+const HARD_CAP_MS = Number(process.env.KHADIJA_MAX_SESSION_MS) || 60_000;
+const IDLE_MS = Number(process.env.KHADIJA_IDLE_MS) || 45_000; // no exchanges = close early
 
 const OPENING =
   "Assalamou aleykoum ! Je suis Khadija, votre guide Hajj et Omra chez Ansar Voyage. Comment puis-je vous aider aujourd'hui ?";
