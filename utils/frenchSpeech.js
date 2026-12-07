@@ -85,11 +85,25 @@ function numbersToFrenchWords(text) {
   });
 }
 
-// Full TTS cleanup: words for numbers, natural currency wording.
+// Classic talbiya transliterations mumble through the French voice; the
+// phonetic spellings below are the ones Claire pronounces cleanly
+// (his approved listen, 2026-12-07). Safety net behind the prompt rule.
+const TALBIYA_FIXES = [
+  [/labbayka?/gi, (w) => {
+    const base = w.toLowerCase().endsWith("a") ? "labbaïka" : "labbaïk";
+    return w[0] === "L" ? "L" + base.slice(1) : base;
+  }],
+  [/\binna a?l hamda\b/gi, "innal hamda"],
+  [/\bwa ?n[- ]?ni['’]?mata\b/gi, "ouan niémata"],
+  [/\bwa ?l[- ]?moulk\b/gi, "oual moulk"],
+];
+
+// Full TTS cleanup: words for numbers, natural currency wording, talbiya.
 function normalizeForFrenchTTS(text) {
   let t = numbersToFrenchWords(text);
   t = t.replace(/\b(?:francs?[  ]+)?F?CFA\b/g, "francs CFA");
   t = t.replace(/\b(millions?|milliards?) francs\b/g, "$1 de francs");
+  for (const [re, sub] of TALBIYA_FIXES) t = t.replace(re, sub);
   return t;
 }
 
