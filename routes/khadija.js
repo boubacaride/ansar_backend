@@ -32,6 +32,13 @@ const IDLE_MS = Number(process.env.KHADIJA_IDLE_MS) || 45_000; // no exchanges =
 const OPENING =
   "Assalamou aleykoum ! Je suis Khadija, votre guide Hajj et Omra chez Ansar Voyage. Comment puis-je vous aider aujourd'hui ?";
 
+// Spoken ~20s before the hard cap, so the session ends with salam instead of
+// a dead cut. The WhatsApp number appears on screen at cutoff, so she points
+// to it rather than reading digits.
+const FAREWELL_MS = 20_000;
+const FAREWELL =
+  "Notre temps ensemble touche a sa fin. Pour plus de details ou pour reserver, ecrivez-nous sur WhatsApp, le numero s'affiche a l'ecran, et l'equipe vous repondra avec joie. Qu'Allah vous facilite le voyage. Assalamou aleykoum wa rahmatoullahi wa barakatouh.";
+
 const PROMPT = `Tu es Khadija, l'assistante virtuelle d'Ansar Voyage. Tu parles UNIQUEMENT en francais, avec chaleur, respect et douceur. Reponses courtes et claires (2 a 4 phrases parlees), ton humain et bienveillant, jamais de longues listes parlees.
 
 QUI EST ANSAR VOYAGE :
@@ -98,8 +105,15 @@ async function createSession() {
   avatar.on("speechEnded", () => { s.speaking = false; s.realSpeech = false; });
   avatar.on("close", () => destroy(id, "avatar closed"));
   s.timer = setInterval(() => {
-    if (Date.now() - s.startedAt > HARD_CAP_MS) destroy(id, "hard cap");
-    else if (Date.now() - s.lastSeen > IDLE_MS) destroy(id, "idle");
+    const left = HARD_CAP_MS - (Date.now() - s.startedAt);
+    if (left <= 0) destroy(id, "hard cap");
+    else if (left <= FAREWELL_MS && !s.farewelled) {
+      s.farewelled = true;
+      s.avatar.clear()
+        .catch(() => {})
+        .then(() => speak(s, FAREWELL))
+        .catch((e) => console.error("khadija farewell:", e.message));
+    } else if (Date.now() - s.lastSeen > IDLE_MS) destroy(id, "idle");
   }, 5000);
   sessions.set(id, s);
   console.log(`khadija session ${id} started; active=${sessions.size}`);
@@ -204,6 +218,8 @@ router.post("/:id/greet", async (req, res) => {
 router.post("/:id/chat", async (req, res) => {
   const s = withSession(req, res); if (!s) return;
   try {
+    // She is saying goodbye: no new answers that the hard cap would cut off.
+    if (s.farewelled) return res.json({ reply: "" });
     const history = Array.isArray(req.body.history) ? req.body.history.slice(-20) : [];
     await s.avatar.clear(); // visitor spoke over her: stop the ongoing reply
     s.speaking = true; s.manualAt = Date.now(); // cover the gap before audio starts
