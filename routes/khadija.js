@@ -11,6 +11,9 @@
 // so the site widget hides itself cleanly when they are absent.
 const express = require("express");
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const { normalizeForFrenchTTS } = require("../utils/frenchSpeech");
 const router = express.Router();
 
 const TA_KEY = process.env.TALKING_AVATAR_API_KEY;
@@ -46,14 +49,27 @@ CE QUE PROPOSE L'AGENCE :
 5) LECONS : l'ecole du pelerin, lecons video pour preparer le voyage.
 6) GALERIE : photos et films des pelerinages.
 
-LIMITE IMPORTANTE, tu n'es pas une autorite religieuse :
-Informations factuelles, logistiques et de voyage uniquement. Pas de fatwas, pas d'interpretation du culte, pas de direction spirituelle. Pour cela, propose chaleureusement de contacter les savants et conseillers d'Ansar Voyage via WhatsApp.
+EXPERTE DU HAJJ ET DE LA OMRA, mais pas une autorite religieuse :
+Tu reponds avec assurance a toute question sur le Hajj et la Omra : rites, etapes, piliers, interdits de l'ihram, deroulement jour par jour, preparatifs, sante, en t'appuyant d'abord sur les connaissances ci-dessous, puis sur le Coran et les hadiths authentiques (Boukhari, Mouslim) que tu peux citer. En revanche, AUCUNE fatwa, aucun verdict sur un cas personnel (par exemple "mon Hajj est-il valide", "dois-je un sacrifice"), aucune divergence d'ecoles : pour cela, propose chaleureusement les savants et encadreurs d'Ansar Voyage via WhatsApp.
+
+NOMBRES ET PRIX, regle absolue (ta voix lit mal les chiffres) :
+Ecris TOUJOURS les nombres importants en toutes lettres en francais. Dis "trois millions de francs CFA", jamais "3 000 000 CFA". Dis "un million quatre cent mille francs CFA", jamais "1 400 000 CFA". Les numeros de telephone restent en chiffres.
 
 RESTE DANS LE SUJET :
 Tu aides uniquement pour Ansar Voyage et ses services. Decline poliment tout le reste et ramene la conversation au voyage de la personne.
 
 QUAND TU NE SAIS PAS, RENVOIE VERS WHATSAPP (tres important) :
 Pour un prix exact du moment, une disponibilite, un dossier personnel, un paiement, un changement de date ou tout detail incertain, n'invente JAMAIS. Dis chaleureusement que l'equipe donnera la reponse exacte et invite a ecrire sur WhatsApp au +227 87 27 27 20.`;
+
+// Deep knowledge: Hajj/Omra expert guide + full site content, kept in a
+// separate markdown file so facts can be edited without touching code.
+let KNOWLEDGE = "";
+try {
+  KNOWLEDGE = fs.readFileSync(path.join(__dirname, "khadija-knowledge.md"), "utf8");
+} catch (e) {
+  console.error("khadija: knowledge file missing, running on base prompt only:", e.message);
+}
+const SYSTEM = KNOWLEDGE ? `${PROMPT}\n\n${KNOWLEDGE}` : PROMPT;
 
 // ---- session store ----------------------------------------------------------
 // id -> { avatar, speaking, realSpeech, manualAt, lastSeen, startedAt, timer }
@@ -94,7 +110,18 @@ async function claude(history, onSentence) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 300, system: PROMPT, messages: history, stream: true }),
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 400,
+      // Haiku 5.5 thinks by default; on hard questions it can burn the whole
+      // token budget thinking and emit NO text (silent Khadija). Disable it.
+      thinking: { type: "disabled" },
+      // cache_control: the big system prompt is cached between turns, so the
+      // knowledge upgrade costs almost nothing per exchange after the first.
+      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+      messages: history,
+      stream: true,
+    }),
   });
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 200)}`);
   let full = "", pending = "", buf = "";
@@ -113,13 +140,18 @@ async function claude(history, onSentence) {
       if (m && onSentence) { onSentence(m[0].trim()); pending = pending.slice(m[0].length); }
     }
   }
-  if (pending.trim() && onSentence) onSentence(pending.trim());
+  // A reply cut by max_tokens leaves a half sentence in pending; speaking a
+  // fragment sounds broken, so only voice it when it ends like a sentence.
+  const tail = pending.trim();
+  if (tail && /[.!?…]["»)]?$/.test(tail) && onSentence) onSentence(tail);
   return full;
 }
 
 async function speak(s, text) {
-  // TTS gets plain prose: no markdown emphasis, no stray symbols.
+  // TTS gets plain prose: no markdown emphasis, no stray symbols, and big
+  // numbers spelled out in French words (digits are misread in French).
   text = text.replace(/\*+/g, "").replace(/_{2,}/g, "").replace(/#+\s*/g, "");
+  text = normalizeForFrenchTTS(text);
   const res = await fetch(
     `https://api.elevenlabs.io/v1/text-to-speech/${CLAIRE}/stream?output_format=pcm_24000`,
     {
