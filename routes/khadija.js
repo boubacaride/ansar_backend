@@ -204,6 +204,15 @@ function withSession(req, res) {
   return s;
 }
 
+// Client-side diagnostics (status transitions, WebRTC errors). Session may
+// already be gone; log regardless, that is often exactly the interesting case.
+router.post("/:id/diag", (req, res) => {
+  const ev = Array.isArray(req.body.events) ? req.body.events.slice(0, 20) : [];
+  const ua = String(req.headers["user-agent"] || "").slice(0, 90);
+  console.log(`khadija diag ${req.params.id} [${ua}]:`, ev.map((e) => String(e).slice(0, 140)).join(" | "));
+  res.json({});
+});
+
 router.post("/:id/avatar", async (req, res) => {
   const s = withSession(req, res); if (!s) return;
   try { res.json(await s.avatar.handleView(req.body)); }
